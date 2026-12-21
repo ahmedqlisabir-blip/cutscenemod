@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.example.cutscene.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "cutscenemod.refmap.json",
+  "client": [
+    "CameraMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
