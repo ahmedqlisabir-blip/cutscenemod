@@ -1,7 +1,10 @@
 package com.example.cutscene;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
@@ -10,6 +13,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
@@ -54,6 +58,7 @@ public class CutsceneModClient {
             Minecraft client = Minecraft.getInstance();
             if (client.level == null) {
                 if (CutsceneManager.isPlaying()) CutsceneManager.stop();
+                TriggerManager.onWorldUnload();
                 return;
             }
 
@@ -70,6 +75,23 @@ public class CutsceneModClient {
                 } else {
                     sendMsg(client, "§cНужно минимум 2 точки!");
                 }
+            }
+
+            TriggerManager.tick(client);
+        }
+
+        @SubscribeEvent
+        public static void onMovementInput(MovementInputUpdateEvent event) {
+            if (CutsceneManager.isPlaying()) {
+                var input = event.getInput();
+                input.forwardImpulse = 0;
+                input.leftImpulse = 0;
+                input.up = false;
+                input.down = false;
+                input.left = false;
+                input.right = false;
+                input.jumping = false;
+                input.shiftKeyDown = false;
             }
         }
 
@@ -181,6 +203,76 @@ public class CutsceneModClient {
                                         } else {
                                             ctx.getSource().sendFailure(Component.literal("Файл не найден или повреждён."));
                                         }
+                                        return 1;
+                                    })))
+                    .then(Commands.literal("trigger")
+                            .then(Commands.literal("add")
+                                    .then(Commands.argument("name", StringArgumentType.word())
+                                            .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0.5))
+                                                    .executes(ctx -> {
+                                                        String name = StringArgumentType.getString(ctx, "name");
+                                                        double radius = DoubleArgumentType.getDouble(ctx, "radius");
+                                                        TriggerManager.addTrigger(Minecraft.getInstance(), name, radius, false);
+                                                        final String clean = CutsceneManager.sanitizeName(name);
+                                                        final double r = radius;
+                                                        ctx.getSource().sendSuccess(() -> Component.literal(
+                                                                String.format(Locale.US, "§aТриггер '%s' создан (радиус: %.1f, повторный). Отойди и зайди снова для теста!", clean, r)), false);
+                                                        return 1;
+                                                    })
+                                                    .then(Commands.argument("once", BoolArgumentType.bool())
+                                                            .executes(ctx -> {
+                                                                String name = StringArgumentType.getString(ctx, "name");
+                                                                double radius = DoubleArgumentType.getDouble(ctx, "radius");
+                                                                boolean once = BoolArgumentType.getBool(ctx, "once");
+                                                                TriggerManager.addTrigger(Minecraft.getInstance(), name, radius, once);
+                                                                final String clean = CutsceneManager.sanitizeName(name);
+                                                                final double r = radius;
+                                                                final String mode = once ? "одноразовый" : "повторный";
+                                                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                                                        String.format(Locale.US, "§aТриггер '%s' создан (радиус: %.1f, %s). Отойди и зайди снова для теста!", clean, r, mode)), false);
+                                                                return 1;
+                                                            })))))
+                            .then(Commands.literal("list")
+                                    .executes(ctx -> {
+                                        var list = TriggerManager.getTriggers();
+                                        if (list.isEmpty()) {
+                                            ctx.getSource().sendSuccess(() -> Component.literal("§7Триггеров пока нет."), false);
+                                            return 1;
+                                        }
+                                        final int count = list.size();
+                                        ctx.getSource().sendSuccess(() -> Component.literal("§6Триггеры (" + count + "):"), false);
+                                        for (int i = 0; i < list.size(); i++) {
+                                            var t = list.get(i);
+                                            final String line = String.format(Locale.US,
+                                                    "§7#%d: '%s' | (%.1f, %.1f, %.1f) R=%.1f | %s",
+                                                    i + 1, t.cutsceneName, t.x, t.y, t.z, t.radius,
+                                                    t.once ? "1 раз" : "повтор");
+                                            ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                                        }
+                                        return 1;
+                                    }))
+                            .then(Commands.literal("remove")
+                                    .then(Commands.argument("number", IntegerArgumentType.integer(1))
+                                            .executes(ctx -> {
+                                                int num = IntegerArgumentType.getInteger(ctx, "number");
+                                                if (TriggerManager.removeTrigger(num)) {
+                                                    final int n = num;
+                                                    ctx.getSource().sendSuccess(() -> Component.literal("§eТриггер #" + n + " удалён."), false);
+                                                } else {
+                                                    ctx.getSource().sendFailure(Component.literal("Триггера с таким номером нет."));
+                                                }
+                                                return 1;
+                                            })))
+                            .then(Commands.literal("reset")
+                                    .executes(ctx -> {
+                                        TriggerManager.resetFired();
+                                        ctx.getSource().sendSuccess(() -> Component.literal("§eОдноразовые триггеры сброшены — сработают снова."), false);
+                                        return 1;
+                                    }))
+                            .then(Commands.literal("clear")
+                                    .executes(ctx -> {
+                                        TriggerManager.clearTriggers();
+                                        ctx.getSource().sendSuccess(() -> Component.literal("§eВсе триггеры удалены."), false);
                                         return 1;
                                     })))
             );
