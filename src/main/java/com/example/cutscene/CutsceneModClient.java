@@ -62,11 +62,14 @@ public class CutsceneModClient {
                 return;
             }
 
+            // Кнопки K и P работают только с правами оператора и в Креативе
             while (ADD_POINT_KEY.consumeClick()) {
+                if (!canEditCutscenes(client)) continue;
                 addCurrentCameraPoint(client, 2.0f);
             }
 
             while (TOGGLE_PLAY_KEY.consumeClick()) {
+                if (!canEditCutscenes(client)) continue;
                 if (CutsceneManager.isPlaying()) {
                     CutsceneManager.stop();
                     sendMsg(client, "§eКатсцена остановлена.");
@@ -77,6 +80,7 @@ public class CutsceneModClient {
                 }
             }
 
+            // Триггеры продолжают срабатывать для всех игроков (включая Выживание)
             TriggerManager.tick(client);
         }
 
@@ -112,6 +116,8 @@ public class CutsceneModClient {
         @SubscribeEvent
         public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
             event.getDispatcher().register(Commands.literal("cs")
+                    // Запрет всей команды /cs для игроков без прав и в Выживании
+                    .requires(src -> canEditCutscenes(Minecraft.getInstance()))
                     .then(Commands.literal("add")
                             .executes(ctx -> {
                                 addCurrentCameraPoint(Minecraft.getInstance(), 2.0f);
@@ -279,8 +285,14 @@ public class CutsceneModClient {
         }
     }
 
+    private static boolean canEditCutscenes(Minecraft client) {
+        return client.player != null
+                && client.player.hasPermissions(2)
+                && client.player.isCreative();
+    }
+
     private static void addCurrentCameraPoint(Minecraft client, float seconds) {
-        if (client.player == null) return;
+        if (!canEditCutscenes(client)) return;
         Camera cam = client.gameRenderer.getMainCamera();
         Vec3 pos = cam.getPosition();
         CutsceneManager.addKeyframe(pos.x, pos.y, pos.z, cam.getYRot(), cam.getXRot(), seconds);
